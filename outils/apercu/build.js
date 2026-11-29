@@ -12,7 +12,9 @@ const EXEMPLES = [
   ['2026-08-15', 'Rouge', 'Bordeaux', 'Château Sociando-Mallet', 'Haut-Médoc', '', '2014', 15, 'À point', 'Oui', 'Belle maturité' + EX],
   ['2026-07-02', 'Rouge', 'Vallée du Rhône Sud', 'Domaine des Tours', 'Vin de Pays de Vaucluse', 'Merlot-Syrah', '2012', 17.5, 'À point', 'Oui', 'Toujours impressionnant' + EX],
   ['2026-05-21', 'Rouge', 'Péloponnèse (Grèce)', 'Cavino', 'Nemea', 'Réserve', '2019', 12, 'Sur le déclin', 'Non', 'Un peu fatigué' + EX],
-  ['2026-06-10', 'Blanc', 'Loire', 'La Taille aux Loups', 'Vin de France', 'Bretonnière', '2024', '', '', '', 'Bu à l\u2019apéritif' + EX]
+  ['2026-06-10', 'Blanc', 'Loire', 'La Taille aux Loups', 'Vin de France', 'Bretonnière', '2024', '', '', '', 'Bu à l\u2019apéritif' + EX],
+  ['2026-11-08', 'Rouge', 'Bourgogne', 'Domaine Fourrier', 'Gevrey-Chambertin', 'Vieilles Vignes', '2019', 17, 'À point', 'Oui', 'Très fin, à retrouver' + EX, 'Hors cave', 'Chez Paul'],
+  ['2026-10-03', 'Blanc', 'Loire', 'Domaine Huet', 'Vouvray', 'Le Haut-Lieu Sec', '2021', 15.5, 'Trop jeune', 'Non', 'Belle tension' + EX, 'Hors cave', 'Restaurant']
 ];
 const pick = (re) => { const m = src.match(re); if (!m) throw new Error('motif introuvable : ' + re); return m[1]; };
 let style = pick(/<style>([\s\S]*?)<\/style>/);
@@ -65,7 +67,7 @@ const API = {
   getData() {
     return {
       bottles: DB.inv.map((r, i) => ({ row: i + 2, zone: S_(r[0]), cote: S_(r[1]), couleur: S_(r[2]), region: S_(r[3]), domaine: S_(r[4]), appellation: S_(r[5]), cuvee: S_(r[6]), millesime: S_(r[7]), nb: Number(r[8]) || 0 })),
-      drunk: DB.bues.map(r => ({ date: r[0], couleur: r[1], region: r[2], domaine: r[3], appellation: r[4], cuvee: r[5], millesime: S_(r[6]), note: r[7], stade: r[8], racheter: r[9], commentaire: r[10] }))
+      drunk: DB.bues.map(r => ({ date: r[0], couleur: r[1], region: r[2], domaine: r[3], appellation: r[4], cuvee: r[5], millesime: S_(r[6]), note: r[7], stade: r[8], racheter: r[9], commentaire: r[10], provenance: /hors/i.test(S_(r[11])) ? 'hors' : 'cave', ou: S_(r[12]) }))
     };
   },
   addBottle(o) {
@@ -130,8 +132,7 @@ const API = {
     if (API._n % 2) throw new Error('Gemini est très sollicité en ce moment (simulation de l\u2019aperçu). Réessaie dans un instant.');
     return { domaine: 'Domaine Cuilleron', appellation: 'Condrieu', cuvee: 'Les Chaillets', millesime: '2022', couleur: 'Blanc', region: 'Vallée du Rhône Nord' };
   },
-  updateTasting(m, t) {
-    if (!m || !t) throw new Error('Dégustation manquante.');
+  findT_(m) {
     let f = -1;
     for (let i = DB.bues.length - 1; i >= 0; i--) {
       const r = DB.bues[i];
@@ -140,10 +141,26 @@ const API = {
       if (S_(r[7]) === S_(m.note) && S_(r[10]) === S_(m.commentaire)) { f = i; break; }
     }
     if (f < 0) throw new Error('Dégustation introuvable : elle a peut-être été modifiée ailleurs. Actualise et réessaie.');
-    const r = DB.bues[f];
-    r[0] = t.date || r[0]; r[7] = t.note === '' || t.note == null ? '' : Math.max(0, Math.min(20, Number(String(t.note).replace(',', '.'))));
-    r[8] = S_(t.stade); r[9] = S_(t.racheter); r[10] = S_(t.commentaire);
+    return f;
+  },
+  note_(n) { return n === '' || n == null ? '' : Math.max(0, Math.min(20, Number(String(n).replace(',', '.')))); },
+  updateTasting(m, t) {
+    if (!m || !t) throw new Error('Dégustation manquante.');
+    const r = DB.bues[API.findT_(m)];
+    r[0] = t.date || r[0]; r[7] = API.note_(t.note); r[8] = S_(t.stade); r[9] = S_(t.racheter); r[10] = S_(t.commentaire);
+    if (t.vin) { if (!S_(t.vin.domaine)) throw new Error('Le domaine est obligatoire.'); [r[1], r[2], r[3], r[4], r[5], r[6]] = ['couleur', 'region', 'domaine', 'appellation', 'cuvee', 'millesime'].map(k => S_(t.vin[k])); }
+    if (t.ou != null) r[12] = S_(t.ou);
     return API.getData();
+  },
+  addTasting(t) {
+    if (!t) throw new Error('Dégustation manquante.');
+    if (!S_(t.domaine)) throw new Error('Le domaine est obligatoire.');
+    DB.bues.push([t.date || today(), S_(t.couleur), S_(t.region), S_(t.domaine), S_(t.appellation), S_(t.cuvee), S_(t.millesime), API.note_(t.note), S_(t.stade), S_(t.racheter), S_(t.commentaire), 'Hors cave', S_(t.ou)]);
+    return API.getData();
+  },
+  deleteTasting(m) {
+    if (!m) throw new Error('Dégustation manquante.');
+    DB.bues.splice(API.findT_(m), 1); return API.getData();
   },
   undoDrink(t) {
     for (let i = DB.bues.length - 1; i >= 0; i--) {

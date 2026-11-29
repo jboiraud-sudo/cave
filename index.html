@@ -296,6 +296,7 @@ input.ai{background:var(--gold-soft);transition:background .6s}
 
 /* Stats */
 .kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.kpis.k3{grid-template-columns:repeat(3,1fr)}.kpis.k3 .kpi{padding:12px 10px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow)}
 .kpi b{display:block;font:600 26px/1.15 var(--serif);font-variant-numeric:lining-nums}
 .kpi span{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
@@ -355,6 +356,13 @@ header .acts #pending{border-radius:999px;gap:5px;align-items:center;padding:6px
 header .acts #pending .ic{width:18px;height:18px}
 /* Dégustations passées dans la fiche */
 .tasts{display:flex;flex-direction:column;gap:8px}
+.tag.hors{background:none;border:1px solid var(--gold);color:var(--gold)}
+.bues-top{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.bues-top .seg{margin:0}
+.bues-top .seg button{padding:7px 4px;font-size:13.5px}
+.hc-photo{display:flex;gap:8px;margin:6px 0 2px}
+.hc-photo .btn{flex:1;margin:0}
+.btn.danger{color:#a1292b;border-color:#e3c4bf}
 /* Dégustation modifiable : toute la carte se touche, un petit crayon le signale */
 .t-ed{cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .12s}
 .t-ed:active{transform:scale(.985)}
@@ -474,6 +482,10 @@ header .acts #pending .ic{width:18px;height:18px}
 
   <section id="v-bues" hidden>
     <div class="view-title">Bouteilles bues</div>
+    <div class="bues-top">
+      <button class="btn ghost" id="bues-add" type="button" hidden><svg class="ic"><use href="#i-plus"/></svg>Dégustation hors cave</button>
+      <div class="seg" id="bues-prov" role="group" aria-label="Provenance" hidden></div>
+    </div>
     <div class="chips" id="bues-sort" role="group" aria-label="Classer les dégustations"></div>
     <div class="summary" id="bues-summary"></div>
     <div id="bues-list"></div>
@@ -541,7 +553,7 @@ async function call(cfg, action, args) {
   return j.data;
 }
 const run = (action, ...args) => call(CFG, action, args);
-const APP_VERSION = '25 nov. 2026 · 2';
+const APP_VERSION = '29 nov. 2026 · 1';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const keyOf = b => [b.zone, b.cote, b.couleur, b.domaine, b.appellation, b.cuvee, b.millesime].join('|');
@@ -578,7 +590,7 @@ async function load() {
   else $('#loading').hidden = false;
   try {
     if (QUEUE.length) await sync(true); // sinon la version du serveur effacerait les actions pas encore envoyées
-    if (!QUEUE.length) { setData(await run('getData')); if (cached) toast('À jour'); probeUndoDrink(); probeReadLabel(); probeAsk(); probeEditTasting(); probeAskCave(); }
+    if (!QUEUE.length) { setData(await run('getData')); if (cached) toast('À jour'); probeUndoDrink(); probeReadLabel(); probeAsk(); probeEditTasting(); probeAskCave(); probeHorsCave(); }
     else toast(`Hors connexion · ${plural(QUEUE.length, 'action')} en attente`);
   } catch (e) { e.net && cached ? toast('Hors connexion · dernière version enregistrée') : fail(e); }
   $('#loading').hidden = true;
@@ -817,6 +829,14 @@ function labelHtml(w) {
 }
 const placeName = p => `Zone ${p.zone} · ${p.cote}`;
 
+// Étiquettes d'une dégustation : hors cave (et où), stade, à racheter / à acheter
+const isHors = x => x.provenance === 'hors';
+function tastTags(x) {
+  const t = (isHors(x) ? `<span class="tag hors">${icon('pin')}Hors cave${x.ou ? ' · ' + esc(x.ou) : ''}</span>` : '')
+    + (x.stade ? `<span class="tag">${icon('clock')}${esc(x.stade)}</span>` : '')
+    + (x.racheter === 'Oui' ? `<span class="tag">${icon('cart')}${isHors(x) ? 'À acheter' : 'À racheter'}</span>` : '');
+  return t ? `<div class="tags">${t}</div>` : '';
+}
 // Tes dégustations de ce vin (tous millésimes), puis des autres vins du même domaine ; les plus récentes d'abord
 function tastingsHtml(w) {
   const dom = D.drunk.filter(x => norm(x.domaine) === norm(w.domaine)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -826,7 +846,7 @@ function tastingsHtml(w) {
       ${x.note !== '' ? `<div class="note"><b>${fmtNote(x.note)}</b><span>/20</span></div>` : ''}
       <div class="grow"><div class="date">${frDate(x.date)} · ${esc(x.millesime || 'NM')}${penHtml()}</div>
         ${isThis(x) ? '' : `<div class="what">${esc(x.appellation)}${x.cuvee ? ` <i>· ${esc(x.cuvee)}</i>` : ''}</div>`}
-        ${x.stade || x.racheter === 'Oui' ? `<div class="tags">${x.stade ? `<span class="tag">${icon('clock')}${esc(x.stade)}</span>` : ''}${x.racheter === 'Oui' ? `<span class="tag">${icon('cart')}À racheter</span>` : ''}</div>` : ''}
+        ${tastTags(x)}
         ${x.commentaire ? `<div class="quote">« ${esc(x.commentaire)} »</div>` : ''}</div></div>`;
   const mine = dom.filter(isThis), others = dom.filter(x => !isThis(x));
   return (mine.length ? `<div class="group">Tes dégustations de ce vin</div><div class="tasts">${mine.slice(0, 5).map(item).join('')}</div>` : '')
@@ -924,14 +944,15 @@ function editWine(w, back) {
 }
 
 // Champs d'une dégustation, vides ou pré-remplis (t)
-function tastingFields(t) {
+function tastingFields(t, hors) {
   t = t || {};
   const segBtns = (opts, val) => opts.map(s => `<button type="button"${s === val ? ' class="on"' : ''}>${s}</button>`).join('');
   return `<div class="row"><div><label for="d-date">Date</label><input type="date" id="d-date" value="${esc(t.date || today())}"></div>
       <div><label for="d-note">Note /20</label><input type="number" id="d-note" min="0" max="20" step="0.5" inputmode="decimal" placeholder="ex. 16" value="${t.note === '' || t.note == null ? '' : esc(t.note)}"></div></div>
     <label>Stade d'évolution</label>
     <div class="seg" id="d-stade">${segBtns(['Trop jeune', 'À point', 'Sur le déclin'], t.stade)}</div>
-    <label>À racheter ?</label>
+    ${hors ? `<label for="d-ou">Où ?</label><input id="d-ou" placeholder="Chez des amis, au restaurant…" value="${esc(t.ou || '')}">` : ''}
+    <label>${hors ? 'À acheter ?' : 'À racheter ?'}</label>
     <div class="seg" id="d-rach">${segBtns(['Oui', 'Non'], t.racheter)}</div>
     <label for="d-com">Commentaire</label><textarea id="d-com" placeholder="Accord, impressions…">${esc(t.commentaire || '')}</textarea>`;
 }
@@ -942,7 +963,9 @@ function bindTastingFields() {
   return () => {
     const note = $('#d-note').value;
     if (note !== '' && (note < 0 || note > 20)) { toast('La note doit être entre 0 et 20'); return null; }
-    return { date: $('#d-date').value || today(), note, stade: stade(), racheter: rach(), commentaire: $('#d-com').value.trim() };
+    const t = { date: $('#d-date').value || today(), note, stade: stade(), racheter: rach(), commentaire: $('#d-com').value.trim() };
+    if ($('#d-ou')) t.ou = $('#d-ou').value.trim();
+    return t;
   };
 }
 
@@ -955,6 +978,50 @@ function drinkForm(b, back) {
   if (back) $('#d-back').onclick = back;
   $('#d-ok').onclick = () => { const t = read(); if (t) save('drinkBottle', [b.row, keyOf(b), t], 'Santé !'); };
 }
+
+/* ---------- Dégustation hors cave (chez des amis, au restaurant…) ---------- */
+// Le script connaît-il les dégustations hors cave (action « addTasting ») ? Sonde sans effet.
+let CAN_HORS_CAVE = store.get('cave-hors-cave') === true;
+async function probeHorsCave() {
+  if (CAN_HORS_CAVE) return;
+  try { await run('addTasting', null); CAN_HORS_CAVE = true; }
+  catch (e) { if (e.net) return; CAN_HORS_CAVE = !/Action inconnue/i.test(e.message); }
+  store.set('cave-hors-cave', CAN_HORS_CAVE);
+  if (CAN_HORS_CAVE) renderBues();
+}
+// x : la dégustation à modifier, ou rien pour en noter une nouvelle
+function horsCaveForm(x, back) {
+  const photo = !x && CAN_READ_LABEL ? `<div class="hc-photo">
+      <button class="btn ghost" type="button" id="hc-cam">${icon('camera')}Photo</button>
+      <button class="btn ghost" type="button" id="hc-lib">${icon('image')}Galerie</button></div>
+    <div class="photo-st" id="hc-st" hidden></div>` : '';
+  const extra = `<div class="group">Ta dégustation</div>${tastingFields(x, true)}`;
+  openSheet(`${back ? `<button class="back" id="d-back">${icon('back')}Retour</button>` : ''}
+    <h2>${x ? 'Modifier la dégustation' : 'Dégustation hors cave'}</h2>
+    <div class="sub">${x ? 'Bue hors de ta cave' : 'Un vin bu ailleurs, pour t\'en souvenir'}</div>
+    ${photo}
+    <div class="group">Le vin</div>
+    ${wineForm(x ? x : null, 'desc', extra, x ? 'Enregistrer' : icon('glass') + 'Enregistrer la dégustation')}
+    ${x ? `<button class="btn ghost danger" type="button" id="hc-del">Supprimer cette dégustation</button>` : ''}`);
+  if (back) $('#d-back').onclick = back;
+  const read = bindTastingFields(), panel = $('#sheet-panel');
+  panel.addEventListener('input', e => e.target.classList && e.target.classList.remove('ai'));
+  if (photo) {
+    $('#hc-cam').onclick = () => { PH = PH_HORS; $('#in-cam').click(); };
+    $('#hc-lib').onclick = () => { PH = PH_HORS; $('#in-lib').click(); };
+  }
+  bindWineForm(panel, o => {
+    const t = read(); if (!t) return false;
+    const vin = { couleur: txt_(o.couleur), region: txt_(o.region), domaine: txt_(o.domaine), appellation: txt_(o.appellation), cuvee: txt_(o.cuvee), millesime: txt_(o.millesime) };
+    if (!x) return save('addTasting', [{ ...vin, ...t }], 'Dégustation notée');
+    const same = ['couleur', 'region', 'domaine', 'appellation', 'cuvee', 'millesime'].every(k => vin[k] === txt_(x[k]))
+      && t.date === x.date && String(t.note) === String(x.note) && t.stade === x.stade && t.racheter === x.racheter && t.commentaire === x.commentaire && t.ou === (x.ou || '');
+    if (same) { back ? back() : closeSheet(); return false; }
+    return save('updateTasting', [tastingMatch(x), { ...t, vin }], 'Dégustation modifiée');
+  });
+  if (x) $('#hc-del').onclick = () => save('deleteTasting', [tastingMatch(x)], 'Dégustation supprimée');
+}
+$('#bues-add').onclick = () => horsCaveForm(null);
 
 /* ---------- Modifier une dégustation ---------- */
 // Le script sait-il modifier une dégustation (action « updateTasting ») ? Sonde sans effet : aucune dégustation envoyée.
@@ -981,6 +1048,7 @@ function bindTastings(root, back) {
 // Ce qui permet au script de retrouver la ligne : la date et le vin, plus la note et le commentaire pour départager
 const tastingMatch = x => ({ date: x.date, domaine: x.domaine, appellation: x.appellation, cuvee: x.cuvee, millesime: x.millesime, note: x.note, commentaire: x.commentaire });
 function editTasting(x, back) {
+  if (isHors(x)) return horsCaveForm(x, back);
   openSheet(`${back ? `<button class="back" id="d-back">${icon('back')}Retour</button>` : ''}<h2>Modifier la dégustation</h2>
     <div class="sub">${esc(x.domaine)} · ${esc(x.appellation)} ${esc(x.cuvee)} ${esc(x.millesime || 'NM')}</div>
     ${tastingFields(x)}
@@ -1050,8 +1118,17 @@ const LOCAL = {
   updateTasting(d, m, t) {
     d = clone(d); const i = tastingIndex(d, m);
     Object.assign(d.drunk[i], { date: t.date || d.drunk[i].date, note: noteOf(t.note), stade: txt_(t.stade), racheter: txt_(t.racheter), commentaire: txt_(t.commentaire) });
+    if (t.vin) { if (!txt_(t.vin.domaine)) throw new Error('Le domaine est obligatoire.'); ['couleur', 'region', 'domaine', 'appellation', 'cuvee', 'millesime'].forEach(k => d.drunk[i][k] = txt_(t.vin[k])); }
+    if (t.ou != null) d.drunk[i].ou = txt_(t.ou);
     return d;
   },
+  addTasting(d, t) {
+    d = clone(d); if (!t || !txt_(t.domaine)) throw new Error('Le domaine est obligatoire.');
+    d.drunk.push({ date: t.date || today(), couleur: txt_(t.couleur), region: txt_(t.region), domaine: txt_(t.domaine), appellation: txt_(t.appellation), cuvee: txt_(t.cuvee),
+      millesime: txt_(t.millesime), note: noteOf(t.note), stade: txt_(t.stade), racheter: txt_(t.racheter), commentaire: txt_(t.commentaire), provenance: 'hors', ou: txt_(t.ou) });
+    return d;
+  },
+  deleteTasting(d, m) { d = clone(d); d.drunk.splice(tastingIndex(d, m), 1); return d; },
   undoDrink(d, t) {
     d = clone(d);
     for (let i = d.drunk.length - 1; i >= 0; i--) if (sameTasting(d.drunk[i], t)) { d.drunk.splice(i, 1); return d; }
@@ -1075,8 +1152,20 @@ function inverseOf(d, fn, args) {
   }
   if (fn === 'updateTasting') {
     const [m, t] = args, prev = d.drunk[tastingIndex(d, m)];
-    const now = { ...prev, date: t.date || prev.date, note: noteOf(t.note), commentaire: txt_(t.commentaire) };
-    return [['updateTasting', [tastingMatch(now), { date: prev.date, note: prev.note, stade: prev.stade, racheter: prev.racheter, commentaire: prev.commentaire }]]];
+    const now = { ...prev, ...(t.vin ? Object.fromEntries(Object.entries(t.vin).map(([k, v]) => [k, txt_(v)])) : {}), date: t.date || prev.date, note: noteOf(t.note), commentaire: txt_(t.commentaire) };
+    const back = { date: prev.date, note: prev.note, stade: prev.stade, racheter: prev.racheter, commentaire: prev.commentaire };
+    if (t.vin) back.vin = { couleur: prev.couleur, region: prev.region, domaine: prev.domaine, appellation: prev.appellation, cuvee: prev.cuvee, millesime: prev.millesime };
+    if (t.ou != null) back.ou = prev.ou || '';
+    return [['updateTasting', [tastingMatch(now), back]]];
+  }
+  if (fn === 'addTasting') {
+    const t = args[0];
+    return [['deleteTasting', [tastingMatch({ ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, txt_(v)])), date: t.date || today(), note: noteOf(t.note) })]]];
+  }
+  if (fn === 'deleteTasting') {
+    const p = d.drunk[tastingIndex(d, args[0])];
+    return [['addTasting', [{ date: p.date, couleur: p.couleur, region: p.region, domaine: p.domaine, appellation: p.appellation, cuvee: p.cuvee, millesime: p.millesime,
+      note: p.note, stade: p.stade, racheter: p.racheter, commentaire: p.commentaire, ou: p.ou || '' }]]];
   }
   return [];
 }
@@ -1122,13 +1211,15 @@ async function sync(silent) {
 
 // Ce que fait chaque appel, en clair (pour expliquer un échec en cours de route)
 function stepLabel(fn, args) {
-  const o = fn === 'addBottle' ? args[0] : fn === 'updateBottle' ? args[2] : fn === 'undoDrink' || fn === 'updateTasting' ? args[0] : D.bottles.find(b => keyOf(b) === args[1]) || {};
+  const o = fn === 'addBottle' ? args[0] : fn === 'updateBottle' ? args[2] : ['undoDrink', 'updateTasting', 'addTasting', 'deleteTasting'].includes(fn) ? args[0] : D.bottles.find(b => keyOf(b) === args[1]) || {};
   const vin = `${o.domaine || 'le vin'}${o.millesime ? ' ' + o.millesime : ''}`;
   if (fn === 'addBottle') return `remettre ${vin} en ${placeName(o)}`;
   if (fn === 'updateBottle') return `mettre à jour ${vin}${o.zone ? ' en ' + placeName(o) : ''}`;
   if (fn === 'drinkBottle') return `retirer ${vin} de la cave`;
   if (fn === 'undoDrink') return `effacer la dégustation de ${vin} dans « Bouteilles bues »`;
   if (fn === 'updateTasting') return `modifier la dégustation de ${vin}`;
+  if (fn === 'addTasting') return `noter la dégustation de ${vin}`;
+  if (fn === 'deleteTasting') return `supprimer la dégustation de ${vin}`;
   return fn;
 }
 
@@ -1172,7 +1263,7 @@ window.addEventListener('online', () => sync());
 setInterval(() => { if (QUEUE.length && navigator.onLine !== false) sync(true); }, 30000);
 
 /* ---------- Formulaire vin ---------- */
-function wineForm(o, edit, extra) {
+function wineForm(o, edit, extra, okLabel) {
   o = o || { zone: '1', cote: 'Avant', nb: 1 };
   const v = k => esc(o[k] ?? '');
   const id = edit ? 'e' : 'a', desc = edit === 'desc';
@@ -1188,7 +1279,7 @@ function wineForm(o, edit, extra) {
       <div><label for="${id}-c">Côté</label><select id="${id}-c" name="cote">${['Avant', 'Arrière'].map(c => `<option ${o.cote === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
       <div><label for="${id}-nb">Bouteilles</label><input id="${id}-nb" name="nb" type="number" min="1" inputmode="numeric" value="${v('nb')}"></div>
     </div>`}
-    <button class="btn" type="submit">${edit ? 'Enregistrer' : icon('plus') + 'Ajouter à la cave'}</button></form>`;
+    <button class="btn" type="submit">${okLabel || (edit ? 'Enregistrer' : icon('plus') + 'Ajouter à la cave')}</button></form>`;
 }
 
 function bindWineForm(root, onSubmit) {
@@ -1405,7 +1496,11 @@ function shrinkPhoto(file, max = 1280) {
     img.src = url;
   });
 }
-function photoStatus(html, cls) { const st = $('#photo-st'); st.hidden = !html; st.className = 'photo-st' + (cls ? ' ' + cls : ''); st.innerHTML = html || ''; }
+// Où va la lecture d'étiquette : le formulaire d'ajout en cave, ou celui d'une dégustation hors cave
+const PH_ADD = { st: '#photo-st', form: '#add-form form.wf', btns: ['#photo-cam', '#photo-lib'], hint: 'vérifie-les, choisis l\'emplacement, puis ajoute.' };
+const PH_HORS = { st: '#hc-st', form: '#sheet-panel form.wf', btns: ['#hc-cam', '#hc-lib'], hint: 'vérifie-les, puis note ta dégustation.' };
+let PH = PH_ADD;
+function photoStatus(html, cls) { const st = $(PH.st); if (!st) return; st.hidden = !html; st.className = 'photo-st' + (cls ? ' ' + cls : ''); st.innerHTML = html || ''; }
 
 async function readLabelFromPhoto(ph) {
   const thumb = `<img src="${ph.dataUrl}" alt="">`;
@@ -1417,7 +1512,7 @@ async function readLabelFromPhoto(ph) {
   try {
     const r = await run('readLabel', { mime: ph.mime, data: ph.data }, known);
     const n = fillFromLabel(r, known);
-    photoStatus(n ? `${thumb}<span><b>${plural(n, 'champ pré-rempli', 'champs pré-remplis')}</b> en doré : vérifie-les, choisis l'emplacement, puis ajoute.</span>`
+    photoStatus(n ? `${thumb}<span><b>${plural(n, 'champ pré-rempli', 'champs pré-remplis')}</b> en doré : ${PH.hint}</span>`
       : `${thumb}<span>Aucune information lisible sur cette photo. Essaie plus près, sans reflet.</span>`, 'ok');
   } catch (e) {
     // Réessayer avec la même photo (déjà recadrée), sans la reprendre
@@ -1426,7 +1521,7 @@ async function readLabelFromPhoto(ph) {
     $('#photo-retry').onclick = () => readLabelFromPhoto(ph);
   } finally { setPhotoBtns(false); }
 }
-function setPhotoBtns(off) { $('#photo-cam').disabled = off; $('#photo-lib').disabled = off; }
+function setPhotoBtns(off) { PH.btns.forEach(id => { const b = $(id); if (b) b.disabled = off; }); }
 
 // Recadrage (Cropper.js, hébergé avec l'app, chargé seulement quand on en a besoin)
 let CROPPER = null;
@@ -1485,7 +1580,7 @@ $('#crop-ok').onclick = () => {
 
 // Remplit le formulaire d'ajout ; reprend l'orthographe de la cave quand le nom correspond
 function fillFromLabel(r, known) {
-  const f = $('#add-form form.wf'); if (!f || !r) return 0;
+  const f = $(PH.form); if (!f || !r) return 0;
   const lists = { domaine: known.domaines, appellation: known.appellations, region: known.regions, couleur: known.couleurs };
   let n = 0;
   ['domaine', 'appellation', 'cuvee', 'millesime', 'couleur', 'region'].forEach(k => {
@@ -1500,8 +1595,8 @@ function fillFromLabel(r, known) {
   if (ref && ref.region !== f.region.value) { if (!f.region.value) n++; f.region.value = ref.region; f.region.classList.add('ai'); }
   return n;
 }
-$('#photo-cam').onclick = () => $('#in-cam').click();
-$('#photo-lib').onclick = () => $('#in-lib').click();
+$('#photo-cam').onclick = () => { PH = PH_ADD; $('#in-cam').click(); };
+$('#photo-lib').onclick = () => { PH = PH_ADD; $('#in-lib').click(); };
 ['#in-cam', '#in-lib'].forEach(id => { $(id).onchange = e => { const f = e.target.files[0]; e.target.value = ''; openCrop(f); }; });
 $('#add-form').addEventListener('input', e => e.target.classList && e.target.classList.remove('ai'));
 
@@ -1523,26 +1618,34 @@ const BUES_SORTS = {
   stade: { lib: 'Maturité', cmp: (a, b) => stadeRank(a) - stadeRank(b) || byDate(a, b), grp: x => x.stade && STADES.includes(x.stade) ? x.stade : 'Maturité non renseignée' }
 };
 let BUES_SORT = BUES_SORTS[store.get('cave-bues-sort')] ? store.get('cave-bues-sort') : 'date';
+let BUES_PROV = '';   // '' toutes, 'cave', 'hors'
 function renderBues() {
   const S = BUES_SORTS[BUES_SORT];
-  const l = D.drunk.slice().sort(S.cmp);
-  const bar = $('#bues-sort'); bar.hidden = !l.length;
+  $('#bues-add').hidden = !CAN_HORS_CAVE;
+  const anyHors = D.drunk.some(isHors); if (!anyHors) BUES_PROV = '';
+  const prov = $('#bues-prov'); prov.hidden = !anyHors;
+  prov.innerHTML = [['', 'Toutes'], ['cave', 'De ma cave'], ['hors', 'Hors cave']].map(([k, lib]) => `<button type="button" data-p="${k}"${k === BUES_PROV ? ' class="on"' : ''} aria-pressed="${k === BUES_PROV}">${lib}</button>`).join('');
+  prov.onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.p === BUES_PROV) return; BUES_PROV = b.dataset.p; renderBues(); };
+  const l = D.drunk.filter(x => !BUES_PROV || (BUES_PROV === 'hors') === isHors(x)).sort(S.cmp);
+  const bar = $('#bues-sort'); bar.hidden = !D.drunk.length;
   bar.innerHTML = Object.entries(BUES_SORTS).map(([k, o]) => `<button type="button" class="chip${k === BUES_SORT ? ' on' : ''}" data-s="${k}" aria-pressed="${k === BUES_SORT}"${o.aria ? ` aria-label="${o.aria}"` : ''}>${o.lib}</button>`).join('');
   bar.onclick = e => { const c = e.target.closest('.chip'); if (!c || c.dataset.s === BUES_SORT) return; BUES_SORT = c.dataset.s; store.set('cave-bues-sort', BUES_SORT); renderBues(); };
   let grp = null;
   const head = b => { if (!S.grp) return ''; const g = S.grp(b); if (g === grp) return ''; grp = g; return `<div class="group">${esc(g)}</div>`; };
   const notes = l.filter(b => b.note !== '');
   const avg = notes.length ? fmtNote((notes.reduce((s, b) => s + b.note, 0) / notes.length).toFixed(1)) : '–';
-  $('#bues-summary').textContent = l.length ? `${plural(l.length, 'bouteille bue', 'bouteilles bues')} · note moyenne ${avg}/20` : '';
+  const nh = l.filter(isHors).length, nc = l.length - nh;
+  const what = [nc ? plural(nc, 'bouteille bue', 'bouteilles bues') + (nh ? ' de ta cave' : '') : '', nh ? plural(nh, 'dégustation hors cave', 'dégustations hors cave') : ''].filter(Boolean).join(' · ');
+  $('#bues-summary').textContent = l.length ? `${what} · note moyenne ${avg}/20` : '';
   $('#bues-list').innerHTML = l.length ? l.map(b => `${head(b)}<div class="card${tEd(b)} style="align-items:flex-start">
       ${bottleIcon(kind(b))}
       <div class="grow"><div class="date">${frDate(b.date)}${penHtml()}</div>
         <div class="dom">${esc(b.domaine)}</div>
         <div class="app">${esc(b.appellation)}${b.cuvee ? ` <i>· ${esc(b.cuvee)}</i>` : ''} · ${esc(b.millesime || 'NM')}</div>
-        ${b.stade || b.racheter === 'Oui' ? `<div class="tags">${b.stade ? `<span class="tag">${icon('clock')}${esc(b.stade)}</span>` : ''}${b.racheter === 'Oui' ? `<span class="tag">${icon('cart')}À racheter</span>` : ''}</div>` : ''}
+        ${tastTags(b)}
         ${b.commentaire ? `<div class="quote">« ${esc(b.commentaire)} »</div>` : ''}</div>
       ${b.note !== '' ? `<div class="note"><b>${fmtNote(b.note)}</b><span>/20</span></div>` : ''}</div>`).join('')
-    : `<div class="empty">${icon('glass')}<b>Pas encore de dégustation</b>Ouvre la fiche d'un vin et touche « J'ouvre une bouteille ».</div>`;
+    : `<div class="empty">${icon('glass')}<b>Pas encore de dégustation</b>Ouvre la fiche d'un vin et touche « J'ouvre une bouteille »${CAN_HORS_CAVE ? ', ou note un vin bu ailleurs avec « Dégustation hors cave »' : ''}.</div>`;
   bindTastings($('#bues-list'));
 }
 
@@ -1628,6 +1731,7 @@ function renderStats() {
   const notes = D.drunk.filter(b => b.note !== '');
   const avg = notes.length ? fmtNote((notes.reduce((s, b) => s + b.note, 0) / notes.length).toFixed(1)) : '–';
   const rach = D.drunk.filter(b => b.racheter === 'Oui');
+  const nHors = D.drunk.filter(isHors).length, nCave = D.drunk.length - nHors;
 
   $('#v-stats').innerHTML = `
     <div class="view-title">Statistiques</div>
@@ -1641,8 +1745,11 @@ function renderStats() {
     <h2>Par millésime</h2><div class="panel chart colchart">${chartLegend(kinds)}${colChartHtml(byYear)}<div class="tip"></div>${nm ? `<div class="note-s">Plus ${plural(nm, 'bouteille')} sans millésime.</div>` : ''}<div class="note-s">Touche un bâton pour voir le détail.</div></div>
     <h2>Par région</h2><div class="panel chart">${chartLegend(kinds)}${regionChartHtml(byRegion)}<div class="tip"></div><div class="note-s">Touche une région pour voir le détail.</div></div>
     <h2>Dégustations</h2>
-    <div class="kpis"><div class="kpi"><b>${D.drunk.length}</b><span>bouteilles bues</span></div><div class="kpi"><b>${avg}</b><span>note moyenne /20</span></div></div>
-    ${rach.length ? `<h2>À racheter</h2>${rach.map(b => `<div class="card">${bottleIcon(kind(b))}<div class="grow"><div class="dom">${esc(b.domaine)}</div><div class="app">${esc(b.appellation)}${b.cuvee ? ` <i>· ${esc(b.cuvee)}</i>` : ''}</div></div><div class="vint"><b>${esc(b.millesime || 'NM')}</b></div></div>`).join('')}` : ''}`;
+    <div class="kpis${nHors ? ' k3' : ''}">
+      <div class="kpi"><b>${nCave}</b><span>bues de ta cave</span></div>
+      ${nHors ? `<div class="kpi"><b>${nHors}</b><span>hors cave</span></div>` : ''}
+      <div class="kpi"><b>${avg}</b><span>${nHors ? 'note moyenne, toutes' : 'note moyenne /20'}</span></div></div>
+    ${rach.length ? `<h2>${rach.some(isHors) ? 'À racheter, à acheter' : 'À racheter'}</h2>${rach.map(b => `<div class="card">${bottleIcon(kind(b))}<div class="grow"><div class="dom">${esc(b.domaine)}</div><div class="app">${esc(b.appellation)}${b.cuvee ? ` <i>· ${esc(b.cuvee)}</i>` : ''}</div>${isHors(b) ? `<div class="meta">Goûté hors cave${b.ou ? ' · ' + esc(b.ou) : ''}</div>` : ''}</div><div class="vint"><b>${esc(b.millesime || 'NM')}</b></div></div>`).join('')}` : ''}`;
 }
 
 // Infobulle des graphiques (survol à la souris, toucher sur téléphone)
