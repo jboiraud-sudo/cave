@@ -139,6 +139,9 @@ label{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
 .lab-app{font-size:15px}
 .lab-cuv{font:italic 500 17px/1.3 var(--serif);color:var(--muted);margin-top:2px}
 .lab-vint{font:600 38px/1 var(--serif);color:var(--gold);margin-top:14px;letter-spacing:.02em}
+.lab-fmt{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin-top:6px}
+.vint .fmt{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gold);border:1px solid var(--gold);border-radius:999px;padding:1px 6px;margin-top:2px}
+.r-fmt>:last-child{flex:0 0 40%}
 .lab-orn{width:60px;height:1px;background:var(--gold-soft);margin:12px auto 0}
 .facts{display:flex;gap:8px;margin-top:10px}
 .facts div{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--wash);border-radius:10px;padding:10px 6px;font-size:14px;font-weight:500}
@@ -553,10 +556,17 @@ async function call(cfg, action, args) {
   return j.data;
 }
 const run = (action, ...args) => call(CFG, action, args);
-const APP_VERSION = '29 nov. 2026 · 1';
+const APP_VERSION = '8 déc. 2026 · 1';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const keyOf = b => [b.zone, b.cote, b.couleur, b.domaine, b.appellation, b.cuvee, b.millesime].join('|');
+// Même clé que le script : le format n'y figure que s'il ne s'agit pas d'une bouteille classique
+const keyOf = b => [b.zone, b.cote, b.couleur, b.domaine, b.appellation, b.cuvee, b.millesime].join('|') + (fmtOf(b) ? '|' + fmtOf(b) : '');
+/* Format : vide = bouteille classique (75 cl) ; le format n'est affiché que pour les autres */
+const FORMATS = { 'Demi-bouteille': '37,5 cl', 'Magnum': '1,5 L', 'Jéroboam': '3 L' };
+const fmtOf = b => { const f = String(b && b.format || '').trim(); return /^(bouteille|75 ?cl)?$/i.test(f) ? '' : f; };
+const fmtBadge = b => fmtOf(b) ? ` <span class="fmt">${esc(fmtOf(b))}</span>` : '';
+// Le script gère-t-il le format (colonne J) ? On le sait dès qu'il renvoie ce champ.
+let FORMAT_OK = store.get('cave-format') === true;
 const uniq = a => [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y, 'fr'));
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -627,6 +637,7 @@ $('#app-version').textContent = APP_VERSION;
 
 function setData(d) {
   D = d;
+  if (!FORMAT_OK && d.bottles.some(b => 'format' in b)) { FORMAT_OK = true; store.set('cave-format', true); if (!$('#add-form [name=format]')) $('#add-form').innerHTML = ''; }
   store.set('cave-data', d);
   const fill = (id, vals) => $(id).innerHTML = vals.map(v => `<option value="${esc(v)}">`).join('');
   const B = D.bottles;
@@ -661,24 +672,24 @@ function cardHtml(b) {
       <div class="grow"><div class="dom">${esc(b.domaine)}</div>
         <div class="app">${esc(b.appellation)}${b.cuvee ? ` <i>· ${esc(b.cuvee)}</i>` : ''}</div>
         <div class="meta">${esc(b.region)}</div></div>
-      <div class="vint"><b>${esc(b.millesime || 'NM')}</b><span>×${b.nb}</span></div></div>`;
+      <div class="vint"><b>${esc(b.millesime || 'NM')}</b><span>×${b.nb}</span>${fmtBadge(b)}</div></div>`;
 }
 
 /* Un « vin » = même couleur, région, domaine, appellation, cuvée et millésime, quel que soit l'emplacement */
-const wineKey = b => [b.couleur, b.region, b.domaine, b.appellation, b.cuvee, b.millesime].join('|');
+const wineKey = b => [b.couleur, b.region, b.domaine, b.appellation, b.cuvee, b.millesime, fmtOf(b)].join('|');
 const placeOrder = (z, c) => Number(z) * 2 + (c === 'Avant' ? 0 : 1);
 function wines() {
   const m = new Map();
   D.bottles.forEach(b => {
     const k = wineKey(b);
-    if (!m.has(k)) m.set(k, { key: k, couleur: b.couleur, region: b.region, domaine: b.domaine, appellation: b.appellation, cuvee: b.cuvee, millesime: b.millesime, nb: 0, locs: [] });
+    if (!m.has(k)) m.set(k, { key: k, couleur: b.couleur, region: b.region, domaine: b.domaine, appellation: b.appellation, cuvee: b.cuvee, millesime: b.millesime, format: fmtOf(b), nb: 0, locs: [] });
     const w = m.get(k); w.nb += b.nb; w.locs.push(b);
   });
   m.forEach(w => w.locs.sort((a, b) => placeOrder(a.zone, a.cote) - placeOrder(b.zone, b.cote)));
   return [...m.values()];
 }
 const findWine = key => wines().find(w => w.key === key);
-const descOf = w => ({ couleur: w.couleur, region: w.region, domaine: w.domaine, appellation: w.appellation, cuvee: w.cuvee, millesime: w.millesime });
+const descOf = w => ({ couleur: w.couleur, region: w.region, domaine: w.domaine, appellation: w.appellation, cuvee: w.cuvee, millesime: w.millesime, ...(fmtOf(w) ? { format: fmtOf(w) } : {}) });
 
 // Tri des domaines sans « Domaine », « Château », « Mas »… ni l'article : « Domaine du Monteillet » se range à M
 const domSort = d => norm(d).replace(/^(domaines?|chateau|mas|maison|clos|vignobles?|cave)\s+/, '').replace(/^(de la|des|du|de|d'|l'|la|le|les)\s*/, '').trim();
@@ -698,14 +709,14 @@ function wineCardHtml(w, meta) {
       <div class="grow"><div class="dom">${esc(w.domaine)}</div>
         <div class="app">${esc(w.appellation)}${w.cuvee ? ` <i>· ${esc(w.cuvee)}</i>` : ''}</div>
         <div class="meta">${esc(meta)}</div></div>
-      <div class="vint"><b>${esc(w.millesime || 'NM')}</b><span>×${w.nb}</span></div></div>`;
+      <div class="vint"><b>${esc(w.millesime || 'NM')}</b><span>×${w.nb}</span>${fmtBadge(w)}</div></div>`;
 }
 
 function renderCave() {
   const q = norm(F.q).split(/\s+/).filter(Boolean), S = SORTS[F.sort] || SORTS.region;
   const list = wines().filter(w =>
     (!F.couleur || w.couleur === F.couleur) && (!F.region || w.region === F.region) &&
-    q.every(t => norm([w.domaine, w.appellation, w.cuvee, w.region, w.millesime, w.couleur].join(' ')).includes(t))
+    q.every(t => norm([w.domaine, w.appellation, w.cuvee, w.region, w.millesime, w.couleur, w.format].join(' ')).includes(t))
   ).sort(S.cmp);
 
   const n = list.reduce((s, w) => s + w.nb, 0);
@@ -824,6 +835,7 @@ function labelHtml(w) {
       <div class="lab-app">${esc(w.appellation)}</div>
       ${w.cuvee ? `<div class="lab-cuv">${esc(w.cuvee)}</div>` : ''}
       <div class="lab-vint">${esc(w.millesime || 'NM')}</div>
+      ${fmtOf(w) ? `<div class="lab-fmt">${esc(fmtOf(w))}${FORMATS[fmtOf(w)] ? ' · ' + FORMATS[fmtOf(w)] : ''}</div>` : ''}
       <div class="lab-orn"></div>
     </div>`;
 }
@@ -1001,7 +1013,7 @@ function horsCaveForm(x, back) {
     <div class="sub">${x ? 'Bue hors de ta cave' : 'Un vin bu ailleurs, pour t\'en souvenir'}</div>
     ${photo}
     <div class="group">Le vin</div>
-    ${wineForm(x ? x : null, 'desc', extra, x ? 'Enregistrer' : icon('glass') + 'Enregistrer la dégustation')}
+    ${wineForm(x ? x : null, 'desc', extra, x ? 'Enregistrer' : icon('glass') + 'Enregistrer la dégustation', true)}
     ${x ? `<button class="btn ghost danger" type="button" id="hc-del">Supprimer cette dégustation</button>` : ''}`);
   if (back) $('#d-back').onclick = back;
   const read = bindTastingFields(), panel = $('#sheet-panel');
@@ -1069,7 +1081,8 @@ function editTasting(x, back) {
 const clone = o => JSON.parse(JSON.stringify(o));
 const txt_ = x => x == null ? '' : String(x).trim();
 const rowOf = o => ({ zone: txt_(Number(o.zone)), cote: txt_(o.cote), couleur: txt_(o.couleur), region: txt_(o.region), domaine: txt_(o.domaine),
-  appellation: txt_(o.appellation), cuvee: txt_(o.cuvee), millesime: txt_(o.millesime), nb: Math.max(0, Math.round(Number(o.nb) || 0)) });
+  appellation: txt_(o.appellation), cuvee: txt_(o.cuvee), millesime: txt_(o.millesime), nb: Math.max(0, Math.round(Number(o.nb) || 0)),
+  ...(o.format != null ? { format: fmtOf(o) } : {}) });
 function checkRow(o, allowZero) {
   if (!o || !txt_(o.domaine)) throw new Error('Le domaine est obligatoire.');
   if (!(Number(o.zone) >= 1 && Number(o.zone) <= 5)) throw new Error('La zone doit être entre 1 et 5.');
@@ -1263,7 +1276,7 @@ window.addEventListener('online', () => sync());
 setInterval(() => { if (QUEUE.length && navigator.onLine !== false) sync(true); }, 30000);
 
 /* ---------- Formulaire vin ---------- */
-function wineForm(o, edit, extra, okLabel) {
+function wineForm(o, edit, extra, okLabel, noFormat) {
   o = o || { zone: '1', cote: 'Avant', nb: 1 };
   const v = k => esc(o[k] ?? '');
   const id = edit ? 'e' : 'a', desc = edit === 'desc';
@@ -1273,7 +1286,9 @@ function wineForm(o, edit, extra, okLabel) {
     <label for="${id}-cuv">Cuvée</label><input id="${id}-cuv" name="cuvee" list="dl-cuvee" value="${v('cuvee')}">
     <div class="row"><div><label for="${id}-coul">Couleur</label><input id="${id}-coul" name="couleur" list="dl-couleur" value="${v('couleur')}"></div>
       <div><label for="${id}-mil">Millésime</label><input id="${id}-mil" name="millesime" inputmode="numeric" maxlength="4" value="${v('millesime')}" placeholder="vide = NM"></div></div>
-    <label for="${id}-reg">Région</label><input id="${id}-reg" name="region" list="dl-region" value="${v('region')}">
+    ${FORMAT_OK && !noFormat ? `<div class="row r-fmt"><div><label for="${id}-reg">Région</label><input id="${id}-reg" name="region" list="dl-region" value="${v('region')}"></div>
+      <div><label for="${id}-fmt">Format</label><select id="${id}-fmt" name="format">${['Bouteille', ...Object.keys(FORMATS)].map(f => `<option ${(fmtOf(o) || 'Bouteille') === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div></div>`
+    : `<label for="${id}-reg">Région</label><input id="${id}-reg" name="region" list="dl-region" value="${v('region')}">`}
     ${desc ? extra || '' : `<div class="row">
       <div><label for="${id}-z">Zone</label><select id="${id}-z" name="zone">${[1, 2, 3, 4, 5].map(z => `<option ${String(o.zone) === String(z) ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
       <div><label for="${id}-c">Côté</label><select id="${id}-c" name="cote">${['Avant', 'Arrière'].map(c => `<option ${o.cote === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -1414,7 +1429,7 @@ function renderChat() {
 }
 // Les bouteilles conseillées, retrouvées dans la cave telle que l'app la connaît (une bouteille bue entre-temps n'apparaît pas)
 function recoCards(vins) {
-  const ws = wines(), same = (a, b) => ['domaine', 'appellation', 'cuvee', 'millesime'].every(k => norm(a[k]) === norm(b[k]));
+  const ws = wines(), same = (a, b) => ['domaine', 'appellation', 'cuvee', 'millesime'].every(k => norm(a[k]) === norm(b[k])) && fmtOf(a) === fmtOf(b);
   const cards = (vins || []).map(v => { const w = ws.find(w => same(w, v)); return w ? wineCardHtml(w, v.pourquoi || placeLine(w)) : ''; }).join('');
   return cards ? `<div class="recos">${cards}</div>` : '';
 }
@@ -1732,6 +1747,9 @@ function renderStats() {
   const avg = notes.length ? fmtNote((notes.reduce((s, b) => s + b.note, 0) / notes.length).toFixed(1)) : '–';
   const rach = D.drunk.filter(b => b.racheter === 'Oui');
   const nHors = D.drunk.filter(isHors).length, nCave = D.drunk.length - nHors;
+  // Grands et petits formats, mentionnés seulement s'il y en a
+  const fmts = {}; B.forEach(b => { const f = fmtOf(b); if (f) fmts[f] = (fmts[f] || 0) + b.nb; });
+  const fmtLine = Object.entries(fmts).map(([f, n]) => plural(n, f.toLowerCase())).join(', ');
 
   $('#v-stats').innerHTML = `
     <div class="view-title">Statistiques</div>
@@ -1740,7 +1758,7 @@ function renderStats() {
       <div class="kpi"><b>${wines().length}</b><span>vins</span></div>
       <div class="kpi"><b>${new Set(B.map(b => b.domaine)).size}</b><span>domaines</span></div>
       <div class="kpi"><b>${years.length ? Math.min(...years) + '–' + String(Math.max(...years)).slice(2) : '–'}</b><span>millésimes</span></div>
-    </div>
+    </div>${fmtLine ? `<div class="note-s">Dont ${fmtLine}.</div>` : ''}
     <h2>Par couleur</h2><div class="panel">${total ? donutHtml(by, total) : '<div class="meta">Cave vide.</div>'}</div>
     <h2>Par millésime</h2><div class="panel chart colchart">${chartLegend(kinds)}${colChartHtml(byYear)}<div class="tip"></div>${nm ? `<div class="note-s">Plus ${plural(nm, 'bouteille')} sans millésime.</div>` : ''}<div class="note-s">Touche un bâton pour voir le détail.</div></div>
     <h2>Par région</h2><div class="panel chart">${chartLegend(kinds)}${regionChartHtml(byRegion)}<div class="tip"></div><div class="note-s">Touche une région pour voir le détail.</div></div>

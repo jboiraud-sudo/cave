@@ -50,8 +50,9 @@ body = body.replace(/async function call\(cfg, action, args\) \{[\s\S]*?\n\}\nco
 const SNAP = ${JSON.stringify({ inv: snap.inv, bues: snap.bues.concat(EXEMPLES) })};
 let DB = JSON.parse(JSON.stringify(SNAP));
 const S_ = x => x == null ? '' : String(x).trim();
-const K_ = r => [r[0], r[1], r[2], r[4], r[5], r[6], r[7]].map(S_).join('|');
-const vals_ = o => [S_(Number(o.zone)), S_(o.cote), S_(o.couleur), S_(o.region), S_(o.domaine), S_(o.appellation), S_(o.cuvee), S_(o.millesime), Math.max(0, Math.round(Number(o.nb) || 0))];
+const F_ = x => /^(bouteille|75 ?cl)?$/i.test(S_(x)) ? '' : S_(x);
+const K_ = r => [r[0], r[1], r[2], r[4], r[5], r[6], r[7]].map(S_).join('|') + (F_(r[9]) ? '|' + F_(r[9]) : '');
+const vals_ = o => [S_(Number(o.zone)), S_(o.cote), S_(o.couleur), S_(o.region), S_(o.domaine), S_(o.appellation), S_(o.cuvee), S_(o.millesime), Math.max(0, Math.round(Number(o.nb) || 0)), F_(o.format)];
 function validate_(o, allowZero) {
   if (!o || !S_(o.domaine)) throw new Error('Le domaine est obligatoire.');
   const z = Number(o.zone); if (!(z >= 1 && z <= 5)) throw new Error('La zone doit être entre 1 et 5.');
@@ -66,7 +67,7 @@ function find_(row, key) {
 const API = {
   getData() {
     return {
-      bottles: DB.inv.map((r, i) => ({ row: i + 2, zone: S_(r[0]), cote: S_(r[1]), couleur: S_(r[2]), region: S_(r[3]), domaine: S_(r[4]), appellation: S_(r[5]), cuvee: S_(r[6]), millesime: S_(r[7]), nb: Number(r[8]) || 0 })),
+      bottles: DB.inv.map((r, i) => ({ row: i + 2, zone: S_(r[0]), cote: S_(r[1]), couleur: S_(r[2]), region: S_(r[3]), domaine: S_(r[4]), appellation: S_(r[5]), cuvee: S_(r[6]), millesime: S_(r[7]), nb: Number(r[8]) || 0, format: F_(r[9]) })),
       drunk: DB.bues.map(r => ({ date: r[0], couleur: r[1], region: r[2], domaine: r[3], appellation: r[4], cuvee: r[5], millesime: S_(r[6]), note: r[7], stade: r[8], racheter: r[9], commentaire: r[10], provenance: /hors/i.test(S_(r[11])) ? 'hors' : 'cave', ou: S_(r[12]) }))
     };
   },
